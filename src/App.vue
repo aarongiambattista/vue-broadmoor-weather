@@ -154,6 +154,63 @@
           <canvas ref="windChart"></canvas>
         </div>
       </div>
+
+      <!-- All-Time High/Low Stats -->
+      <div class="section-heading">ALL-TIME RECORDS</div>
+      <div class="stats-row">
+        <div class="stat-card highlow-card alltime-card">
+          <div class="stat-label">TEMPERATURE <span class="range-label">ALL-TIME</span></div>
+          <div class="highlow-row">
+            <div class="highlow-item">
+              <span class="highlow-arrow high">▲</span>
+              <span class="highlow-val temp-color">{{ statsAllTime.tempHigh }}°F</span>
+            </div>
+            <div class="highlow-item">
+              <span class="highlow-arrow low">▼</span>
+              <span class="highlow-val temp-low-color">{{ statsAllTime.tempLow }}°F</span>
+            </div>
+          </div>
+        </div>
+        <div class="stat-card highlow-card alltime-card">
+          <div class="stat-label">HUMIDITY <span class="range-label">ALL-TIME</span></div>
+          <div class="highlow-row">
+            <div class="highlow-item">
+              <span class="highlow-arrow high">▲</span>
+              <span class="highlow-val humidity-color">{{ statsAllTime.humidityHigh }}%</span>
+            </div>
+            <div class="highlow-item">
+              <span class="highlow-arrow low">▼</span>
+              <span class="highlow-val humidity-low-color">{{ statsAllTime.humidityLow }}%</span>
+            </div>
+          </div>
+        </div>
+        <div class="stat-card highlow-card alltime-card">
+          <div class="stat-label">WIND SPEED <span class="range-label">ALL-TIME</span></div>
+          <div class="highlow-row">
+            <div class="highlow-item">
+              <span class="highlow-arrow high">▲</span>
+              <span class="highlow-val wind-color">{{ statsAllTime.windHigh }} mph</span>
+            </div>
+            <div class="highlow-item">
+              <span class="highlow-arrow low">▼</span>
+              <span class="highlow-val wind-low-color">{{ statsAllTime.windLow }} mph</span>
+            </div>
+          </div>
+        </div>
+        <div class="stat-card highlow-card alltime-card">
+          <div class="stat-label">PRESSURE <span class="range-label">ALL-TIME</span></div>
+          <div class="highlow-row">
+            <div class="highlow-item">
+              <span class="highlow-arrow high">▲</span>
+              <span class="highlow-val pressure-color">{{ statsAllTime.pressureHigh }} inHg</span>
+            </div>
+            <div class="highlow-item">
+              <span class="highlow-arrow low">▼</span>
+              <span class="highlow-val pressure-low-color">{{ statsAllTime.pressureLow }} inHg</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -188,6 +245,16 @@ export default {
         lightning_day: 0,
       },
       stats30d: {
+        tempHigh: '--',
+        tempLow: '--',
+        humidityHigh: '--',
+        humidityLow: '--',
+        windHigh: '--',
+        windLow: '--',
+        pressureHigh: '--',
+        pressureLow: '--',
+      },
+      statsAllTime: {
         tempHigh: '--',
         tempLow: '--',
         humidityHigh: '--',
@@ -262,6 +329,7 @@ export default {
         }
 
         this.compute30DayStats(data);
+        this.computeAllTimeStats(data);
         this.renderCharts(data);
       } catch (err) {
         console.error('Failed to fetch weather data:', err);
@@ -298,6 +366,41 @@ export default {
       });
 
       this.stats30d = {
+        tempHigh: tempHigh.toFixed(1),
+        tempLow: tempLow.toFixed(1),
+        humidityHigh,
+        humidityLow,
+        windHigh: windHigh.toFixed(2),
+        windLow: windLow.toFixed(2),
+        pressureHigh: pressureHigh.toFixed(3),
+        pressureLow: pressureLow.toFixed(3),
+      };
+    },
+
+    computeAllTimeStats(data) {
+      if (!data || data.length === 0) return;
+
+      let tempHigh = -Infinity,
+        tempLow = Infinity;
+      let humidityHigh = -Infinity,
+        humidityLow = Infinity;
+      let windHigh = -Infinity,
+        windLow = Infinity;
+      let pressureHigh = -Infinity,
+        pressureLow = Infinity;
+
+      data.forEach((d) => {
+        if (d.tempf > tempHigh) tempHigh = d.tempf;
+        if (d.tempf < tempLow) tempLow = d.tempf;
+        if (d.humidity > humidityHigh) humidityHigh = d.humidity;
+        if (d.humidity < humidityLow) humidityLow = d.humidity;
+        if (d.windspeedmph > windHigh) windHigh = d.windspeedmph;
+        if (d.windspeedmph < windLow) windLow = d.windspeedmph;
+        if (d.baromrelin > pressureHigh) pressureHigh = d.baromrelin;
+        if (d.baromrelin < pressureLow) pressureLow = d.baromrelin;
+      });
+
+      this.statsAllTime = {
         tempHigh: tempHigh.toFixed(1),
         tempLow: tempLow.toFixed(1),
         humidityHigh,
@@ -707,6 +810,21 @@ body {
   grid-template-columns: repeat(3, 1fr);
   gap: 16px;
   margin-top: 16px;
+}
+
+/* Section Heading */
+.section-heading {
+  font-size: 13px;
+  font-weight: 700;
+  color: #a0aec0;
+  letter-spacing: 1px;
+  margin-top: 24px;
+  margin-bottom: 12px;
+}
+
+/* All-Time Cards */
+.alltime-card {
+  border-top: 3px solid #e2e8f0;
 }
 
 .chart-card {
