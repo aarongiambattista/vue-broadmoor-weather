@@ -1,0 +1,10 @@
+{
+  "appId": "io.giambattista.broadmoor",
+  "appName": "Broadmoor Weather",
+  "webDir": "dist",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}
