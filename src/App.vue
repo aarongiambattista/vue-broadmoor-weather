@@ -81,6 +81,16 @@
           <div class="lightning-distance">{{ currentData.lightning_distance }} miles away</div>
           <div class="lightning-time">Detected: {{ lightningTimeFormatted }}</div>
         </div>
+        <div class="lightning-counts">
+          <div class="lightning-count-item">
+            <div class="lightning-count-value">{{ currentData.lightning_hour }}</div>
+            <div class="lightning-count-label">THIS HOUR</div>
+          </div>
+          <div class="lightning-count-item">
+            <div class="lightning-count-value">{{ currentData.lightning_day }}</div>
+            <div class="lightning-count-label">TODAY</div>
+          </div>
+        </div>
       </div>
 
       <!-- 30-Day High/Low Stats (NEW) -->
@@ -219,6 +229,15 @@
 import Chart from 'chart.js/auto';
 import 'chartjs-adapter-date-fns';
 import zoomPlugin from 'chartjs-plugin-zoom';
+import { Capacitor } from '@capacitor/core';
+
+// On the deployed website the API is same-origin, so relative paths work.
+// Inside the native (Capacitor) app there is no same-origin backend, so we
+// target the live domain directly. CapacitorHttp routes these requests
+// natively, bypassing browser CORS.
+const API_BASE = Capacitor.isNativePlatform()
+  ? 'https://broadmoor.giambattista.io'
+  : '';
 
 Chart.register(zoomPlugin);
 
@@ -243,6 +262,7 @@ export default {
         lightning_distance: '--',
         lightning_time: null,
         lightning_day: 0,
+        lightning_hour: 0,
       },
       stats30d: {
         tempHigh: '--',
@@ -296,8 +316,8 @@ export default {
     async fetchData() {
       try {
         const [weatherRes, statsRes] = await Promise.all([
-          fetch('/api/GetWeather'),
-          fetch('/api/GetWeatherStats'),
+          fetch(`${API_BASE}/api/GetWeather`),
+          fetch(`${API_BASE}/api/GetWeatherStats`),
         ]);
 
         const data = await weatherRes.json();
@@ -323,12 +343,17 @@ export default {
             lightning_distance: latest.lightning_distance,
             lightning_time: latest.lightning_time,
             lightning_day: latest.lightning_day,
+            lightning_hour: latest.lightning_hour,
           };
 
-          // Format last sync time
-          const syncDate = new Date(latest.LocalTimeCST || latest.date);
-          let hours = syncDate.getHours();
-          const minutes = syncDate.getMinutes().toString().padStart(2, '0');
+          // Format last sync time. LocalTimeCST holds Central wall-clock time
+          // but is (incorrectly) tagged with a 'Z' UTC suffix, so parse the
+          // hour/minute digits directly rather than letting new Date() shift
+          // them by the device's timezone offset (which showed the time 5h
+          // early on a Central-time device).
+          const t = (latest.LocalTimeCST || latest.date).match(/T(\d{2}):(\d{2})/);
+          let hours = parseInt(t[1], 10);
+          const minutes = t[2];
           const ampm = hours >= 12 ? 'PM' : 'AM';
           hours = hours % 12 || 12;
           this.lastSyncTime = `${hours}:${minutes} ${ampm}`;
@@ -718,6 +743,29 @@ body {
   font-size: 13px;
   color: #68d391;
   font-style: italic;
+}
+
+.lightning-counts {
+  margin-left: auto;
+  display: flex;
+  gap: 24px;
+}
+
+.lightning-count-item {
+  text-align: center;
+}
+
+.lightning-count-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: #1a202c;
+}
+
+.lightning-count-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: #a0aec0;
+  letter-spacing: 0.5px;
 }
 
 /* High/Low Cards */
