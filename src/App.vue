@@ -6,6 +6,9 @@
         <h1>Broadmoor Weather</h1>
         <div class="header-controls">
           <button class="reset-btn" @click="resetZoom">RESET ZOOM</button>
+          <button class="sync-btn" @click="fetchData" :disabled="isFetching">
+            {{ isFetching ? 'SYNCING…' : 'MANUAL SYNC' }}
+          </button>
           <div class="last-sync">
             <div class="sync-label">LAST SYNC</div>
             <div class="sync-time">{{ lastSyncTime }}</div>
@@ -239,6 +242,14 @@ const API_BASE = Capacitor.isNativePlatform()
   ? 'https://broadmoor.giambattista.io'
   : '';
 
+// Auto-refresh configuration.
+// If the data on screen is older than this, force a fresh fetch. This is what
+// stops the app from showing hours-old readings after it has been sitting in
+// the background (previously it only fetched once, at launch).
+const REFRESH_THRESHOLD_MS = 60 * 60 * 1000; // 1 hour
+// How often to re-check staleness while the app is in the foreground.
+const STALE_CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+
 Chart.register(zoomPlugin);
 
 export default {
@@ -285,6 +296,12 @@ export default {
         pressureLow: '--',
       },
       lastSyncTime: '--',
+      // Epoch ms of the last *successful* fetch; 0 until the first one lands.
+      lastFetchTime: 0,
+      // Guards against overlapping fetches when several refresh triggers fire
+      // close together (e.g. focus + visibilitychange both firing on resume).
+      isFetching: false,
+      staleCheckTimer: null,
       tempChart: null,
       humidityChart: null,
       windChart: null,
@@ -314,6 +331,8 @@ export default {
   },
   methods: {
     async fetchData() {
+      if (this.isFetching) return;
+      this.isFetching = true;
       try {
         const [weatherRes, statsRes] = await Promise.all([
           fetch(`${API_BASE}/api/GetWeather`),
@@ -346,14 +365,13 @@ export default {
             lightning_hour: latest.lightning_hour,
           };
 
-          // Format last sync time. LocalTimeCST holds Central wall-clock time
-          // but is (incorrectly) tagged with a 'Z' UTC suffix, so parse the
-          // hour/minute digits directly rather than letting new Date() shift
-          // them by the device's timezone offset (which showed the time 5h
-          // early on a Central-time device).
-          const t = (latest.LocalTimeCST || latest.date).match(/T(\d{2}):(\d{2})/);
-          let hours = parseInt(t[1], 10);
-          const minutes = t[2];
+          // Format last sync time in the viewer's local timezone. Use the true
+          // UTC timestamp (`date`, or `dateutc` epoch as a fallback) so the
+          // device renders it in its own zone. NB: LocalTimeCST is Central time
+          // mislabeled with a 'Z' suffix, so it must not be used here.
+          const syncDate = new Date(latest.date || latest.dateutc);
+          let hours = syncDate.getHours();
+          const minutes = syncDate.getMinutes().toString().padStart(2, '0');
           const ampm = hours >= 12 ? 'PM' : 'AM';
           hours = hours % 12 || 12;
           this.lastSyncTime = `${hours}:${minutes} ${ampm}`;
@@ -389,8 +407,13 @@ export default {
         }
 
         this.renderCharts(data);
+
+        // Mark a successful refresh so staleness checks measure from here.
+        this.lastFetchTime = Date.now();
       } catch (err) {
         console.error('Failed to fetch weather data:', err);
+      } finally {
+        this.isFetching = false;
       }
     },
 
@@ -524,10 +547,58 @@ export default {
       if (this.humidityChart) this.humidityChart.resetZoom();
       if (this.windChart) this.windChart.resetZoom();
     },
+
+    // Refresh only if the data on screen has gone stale (older than the
+    // threshold). Cheap to call frequently: it just compares timestamps and
+    // only hits the network once the threshold has actually been crossed.
+    maybeRefresh() {
+      if (this.isFetching) return;
+      if (!this.lastFetchTime) {
+        // No successful fetch yet (e.g. launch happened offline) — try now.
+        this.fetchData();
+        return;
+      }
+      if (Date.now() - this.lastFetchTime >= REFRESH_THRESHOLD_MS) {
+        this.fetchData();
+      }
+    },
   },
 
   mounted() {
     this.fetchData();
+
+    // 1) While the app stays open and idle (e.g. left on a wall display),
+    //    re-check staleness on a timer and refresh once data passes the
+    //    threshold. The check is nearly free; it only fetches when stale.
+    this.staleCheckTimer = setInterval(
+      () => this.maybeRefresh(),
+      STALE_CHECK_INTERVAL_MS,
+    );
+
+    // 2) Timers are paused while the app is backgrounded, so the interval above
+    //    can't catch the "running in the background for hours" case on its own.
+    //    These fire the moment the app returns to the foreground, so reopening a
+    //    long-backgrounded app triggers an immediate refresh (if stale) instead
+    //    of showing old data until the next tick.
+    this._onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') this.maybeRefresh();
+    };
+    this._onResume = () => this.maybeRefresh();
+
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
+    window.addEventListener('focus', this._onResume);
+    window.addEventListener('pageshow', this._onResume);
+  },
+
+  beforeUnmount() {
+    if (this.staleCheckTimer) clearInterval(this.staleCheckTimer);
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    window.removeEventListener('focus', this._onResume);
+    window.removeEventListener('pageshow', this._onResume);
+
+    if (this.tempChart) this.tempChart.destroy();
+    if (this.humidityChart) this.humidityChart.destroy();
+    if (this.windChart) this.windChart.destroy();
   },
 };
 </script>
@@ -575,9 +646,11 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
 }
 
-.reset-btn {
+.reset-btn,
+.sync-btn {
   padding: 8px 18px;
   border: 2px solid #cbd5e0;
   border-radius: 8px;
@@ -590,9 +663,15 @@ body {
   transition: all 0.15s;
 }
 
-.reset-btn:hover {
+.reset-btn:hover,
+.sync-btn:not(:disabled):hover {
   border-color: #a0aec0;
   background: #f7fafc;
+}
+
+.sync-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .last-sync {
@@ -618,17 +697,20 @@ body {
 /* Stats Row */
 .stats-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* minmax(0, 1fr) (rather than a bare 1fr, which is minmax(auto, 1fr)) lets
+     tracks shrink below their content's min size, so wide cells like the
+     pressure high/low pair can't push the grid wider than the screen. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 16px;
 }
 
 .stats-row.two-col {
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .stats-row.five-col {
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .stat-card {
@@ -636,6 +718,7 @@ body {
   border-radius: 12px;
   padding: 20px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  min-width: 0;
 }
 
 .stat-label {
@@ -790,6 +873,7 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .highlow-arrow {
@@ -855,11 +939,11 @@ body {
 /* Responsive */
 @media (max-width: 900px) {
   .stats-row {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .stats-row.five-col {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .charts-row {
@@ -885,15 +969,31 @@ body {
   .stats-row,
   .stats-row.two-col,
   .stats-row.five-col {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
 
   .stat-value {
     font-size: 24px;
   }
 
+  /* Keep each high/low pair (value + unit, twice) inside the card on narrow
+     screens. The value/unit wrap to two compact lines if space is tight,
+     rather than spilling past the card edge. */
+  .highlow-row {
+    gap: 8px;
+  }
+
+  .highlow-item {
+    gap: 4px;
+  }
+
   .highlow-val {
-    font-size: 18px;
+    font-size: 16px;
+  }
+
+  .highlow-arrow {
+    font-size: 12px;
   }
 }
 </style>
