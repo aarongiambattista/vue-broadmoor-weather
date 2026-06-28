@@ -1,0 +1,60 @@
+name: iOS Build
+
+# iOS can only be built on macOS. GitHub's macOS runners bill at 10x the rate of
+# Linux minutes, so this is manual-trigger by default (Actions tab -> Run workflow).
+# To build automatically on pushes to main, uncomment the `push` block below.
+on:
+  workflow_dispatch:
+  # push:
+  #   branches: [main]
+  #   paths:
+  #     - 'src/**'
+  #     - 'public/**'
+  #     - 'ios/**'
+  #     - 'capacitor.config.json'
+  #     - 'package.json'
+  #     - '.github/workflows/ios-build.yml'
+
+jobs:
+  build:
+    name: Build (unsigned, simulator)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Add or sync iOS platform
+        # `cap add ios` scaffolds ios/ + runs pod install the first time; if the
+        # ios/ folder is already committed, just sync the latest web build in.
+        run: |
+          if [ -d "ios" ]; then
+            npx cap sync ios
+          else
+            npx cap add ios
+          fi
+
+      - name: Generate iOS icons and splash
+        run: npx capacitor-assets generate --ios
+
+      - name: Build iOS app
+        # Unsigned simulator build — verifies the project compiles without
+        # needing an Apple Developer account or signing certificates.
+        run: |
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build

@@ -232,15 +232,15 @@
 import Chart from 'chart.js/auto';
 import 'chartjs-adapter-date-fns';
 import zoomPlugin from 'chartjs-plugin-zoom';
-import { Capacitor } from '@capacitor/core';
 
-// On the deployed website the API is same-origin, so relative paths work.
-// Inside the native (Capacitor) app there is no same-origin backend, so we
-// target the live domain directly. CapacitorHttp routes these requests
-// natively, bypassing browser CORS.
-const API_BASE = Capacitor.isNativePlatform()
-  ? 'https://broadmoor.giambattista.io'
-  : '';
+// Fetch directly from the standalone Function App (broadmoorapi.azurewebsites.net),
+// NOT through the Azure Static Web Apps "linked API" route — so this app no longer
+// depends on the /api functions being attached to the SWA. On native (Capacitor)
+// this URL is routed by CapacitorHttp, bypassing browser CORS. On the web it is a
+// cross-origin request, so add the web origin (https://broadmoor.giambattista.io)
+// under the Function App → CORS → Allowed Origins. Override with VITE_API_BASE
+// (e.g. https://broadmoor.giambattista.io to use the SWA same-origin route).
+const API_BASE = import.meta.env.VITE_API_BASE || 'https://broadmoorapi.azurewebsites.net';
 
 // Auto-refresh configuration.
 // If the data on screen is older than this, force a fresh fetch. This is what
