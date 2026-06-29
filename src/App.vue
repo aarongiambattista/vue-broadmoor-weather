@@ -620,7 +620,11 @@ body {
 
 #app {
   min-height: 100vh;
-  padding: 24px;
+  /* Base padding + device safe-area insets so content clears the status bar /
+     notch on native (Capacitor) and notched browsers. On the web these resolve
+     to 0, leaving the original 24px spacing unchanged. */
+  padding: calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
+    calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
 }
 
 .dashboard {
@@ -957,7 +961,8 @@ body {
 
 @media (max-width: 600px) {
   #app {
-    padding: 12px;
+    padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+      calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
   }
 
   .header {
